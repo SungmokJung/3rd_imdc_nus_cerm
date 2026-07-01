@@ -265,10 +265,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("API_KEY not found in environment or .env — set it before uploading.")
     try:
         from mosqlient import upload_prediction
-    except ImportError:
+    except ImportError as exc:
         parser.error(
-            "mosqlient is not installed. Install it with:\n"
-            "    uv sync --extra submit        (or: uv pip install mosqlient)"
+            f"could not import mosqlient ({exc}). Install the submit extra with:\n"
+            "    uv sync --extra submit\n"
+            "then run with the extra active:\n"
+            "    uv run --extra submit python -m seasonal_forecast.submit ..."
         )
 
     published = not args.unpublished

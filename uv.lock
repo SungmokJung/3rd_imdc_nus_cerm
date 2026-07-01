@@ -569,6 +569,7 @@ stats = [
 ]
 submit = [
     { name = "mosqlient" },
+    { name = "python-dotenv" },
 ]
 tabpfn = [
     { name = "tabpfn" },
@@ -597,6 +598,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=16" },
     { name = "pyogrio", marker = "extra == 'geo'", specifier = ">=0.8" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "python-dotenv", marker = "extra == 'submit'" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "rich", specifier = ">=13" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
