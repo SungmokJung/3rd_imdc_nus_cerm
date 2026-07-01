@@ -18,14 +18,14 @@ Forecasts are uploaded to the platform with `mosqlient` (`seasonal_forecast/subm
 - **Team:** NUS-CERM
 - **Institution:** Centre for Epidemic Research and Modelling, National University of Singapore (NUS)
 - **Contributors:**
-  * Sung-mok Jung (NUS)
-  * Swapnil Mishra (NUS)
-  * Angkana T. Huang (NUS)
-  * Bimandra A Djaafara (NUS)
-  * Ryhs Earl (NUS)
-  * Yeonsu Lee (NUS)
-  * Hannah E. Clapham (NUS)
-  
+  - Sung-mok Jung (NUS)
+  - Swapnil Mishra (NUS)
+  - Angkana T. Huang (NUS)
+  - Bimandra Adiputra Djaafara (NUS)
+  - Rhys Earl (NUS)
+  - Yeonsu Lee (NUS)
+  - Hannah E. Clapham (NUS)
+
 ## 2. Repository Structure
 ```
 seasonal_forecast/            the clean, self-contained pipeline
@@ -39,12 +39,10 @@ seasonal_forecast/            the clean, self-contained pipeline
                               structural_ts, spatial_gam, climate, chronos, gbm_epi, adaptive_latent,
                               stack (Vincentization), ...   (see MODEL_GUIDE.md)
   evaluate.py / run.py        backtest harness + CLI WIS leaderboard
-  deliverables.py             writes per-track forecast CSVs + validation fan-charts
-  per_state_plots.py          per-unit forecast overlay + WIS-by-season bar
-  per_model_plots.py          per-member vs ensemble diagnostic plots
+  deliverables.py             writes the per-track forecast CSVs
   submit.py                   uploads forecasts to mosqlimate.org via mosqlient (the actual submission)
   MODEL_GUIDE.md              the one contract every model obeys
-deliverables/                 per-track forecast outputs (CSVs + plots) + the model summaries
+deliverables/                 per-track forecast CSVs (the submission for each track)
 data/                         raw challenge CSVs (gitignored; download from the Mosqlimate FTP)
 ```
 
@@ -72,10 +70,9 @@ the optional external sources (susceptibility St/Stk, weekly relR0, ENSO/IOD/PDO
   (`TARGET_UFS` — 26 states excl. Espírito Santo; `DENGUE_CITY` — 15 cities; `CHIK_CITY` — 10 cities).
 - **Pre-processing** (aggregation, incidence, climate weighting, leakage cut) is all in `data.py`
   and `features/`.
-- **Variable selection** was decided by **honest leave-one-season-out** backtesting — see the
-  rejected-sources table in `deliverables/MODEL_SUMMARY.md` (only EPISCANNER survived; ocean/ENSO
-  was an N=4 mirage; susceptibility/relR0/afya were neutral-or-harmful). Only organizer-provided
-  and open, all-Brazil sources are used, per challenge rules.
+- **Variable selection** was decided by **honest leave-one-season-out** backtesting; the feature
+  builders are in `features/`. Only organizer-provided and open, all-Brazil sources are used, per
+  challenge rules.
 
 ## 5. Model Training
 The recommended forecaster is the **stack**: a WIS-optimal quantile average (Vincentization) of
@@ -84,7 +81,7 @@ tail-leaning prior. The mandatory dengue-state track ships a robustness-selected
 (chosen by **11-season LOSO, 2014–2024**, not the 4-season backtest, to avoid overfitting the lone
 2023-24 outbreak fold); each optional track uses its own per-track tuned 2–3 member stack.
 Hyperparameters live in `config.py`; per-track stack composition + shrinkage are in
-`deliverables/CHALLENGES_SUMMARY.md`. Train, score, and write the forecasts:
+`seasonal_forecast/deliverables.py` (`CHALLENGE_MEMBERS`). Train, score, and write the forecasts:
 ```bash
 uv run python -m seasonal_forecast.run                                            # WIS leaderboard (dengue state)
 uv run python -m seasonal_forecast.deliverables   --disease dengue      --level state   # mandatory track
@@ -126,10 +123,10 @@ EW41 of Y through EW40 of Y+1* — is enforced **in code**, not by convention:
 ## 7. Predictive Uncertainty
 Each model emits the median (`pred`) plus the nested **50/80/90/95 %** predictive intervals from its
 own native quantiles. The seasonal baseline and several members carry a heavy log-space **Student-t
-upper tail** as an honest hedge for the unforecastable 2023-24 outbreak (≈ 77 % of dengue-state WIS,
-hedgeable but not predictable). The shipped **stack** Vincentizes (quantile-averages) the members
-with LOSO-fit non-negative weights; nesting and non-negativity are enforced and validated in
-`wis.py`. Details and the tested-but-rejected widening sweeps are in `deliverables/MODEL_SUMMARY.md`.
+upper tail** to hedge rare high-incidence (outbreak) weeks. The **stack** Vincentizes
+(quantile-averages) the members with LOSO-fit non-negative weights; its upper tail is calibrated by
+backtesting — a robust (outlier-resistant) spread in the seasonal baseline and a mild upper-tail
+sharpening toward the median. Nesting and non-negativity are enforced and validated in `wis.py`.
 
 ## 8. References
 - IMDC 2026 challenge: https://sprint.mosqlimate.org/ · rules: https://sprint.mosqlimate.org/instructions/
