@@ -80,18 +80,13 @@ the optional external sources (susceptibility St/Stk, weekly relR0, ENSO/IOD/PDO
 
 **Additional datasets (declared per challenge rules).** Every track except the mandatory
 dengue-state one reproduces from the organizer FTP files alone. The dengue-state stack's
-`adaptive_latent` member additionally uses two small, open, all-Brazil derived products that are
+`adaptive_latent` member additionally uses two small,all-Brazil derived products that are
 **committed to this repo** (`data/St.csv`, `data/relR0_brazil_states_weekly.csv`) so the pipeline
 reproduces without any private input:
 - **St.csv** — annual population *susceptible fraction* per state (2000–2024; reconstruction
-  posterior median per UF). Used backward-looking and leakage-safe (latest year ≤ issue).
+  posterior median per UF). 
 - **relR0_brazil_states_weekly.csv** — weekly climate-driven *relative reproduction number* per
-  state (1999→2026). It leads cases ~10 weeks, so it is exposed lagged and future-filled from its
-  own week-of-year climatology.
-
-  The processing code that produces and validates both products lives on the
-  `archive/phase1-susceptibility` branch (`src/dengue_forecast/data/susceptibility.py` +
-  `REPORT_SUSCEPTIBILITY.md`).
+  state (1999→2026). 
 
 ## 5. Model Training
 The recommended forecaster is the **stack**: a WIS-optimal quantile average (Vincentization) of
