@@ -128,18 +128,26 @@ def current_commit() -> str | None:
 def adm_params(level: str, unit: str) -> dict:
     """Map a unit (state abbreviation or 7-digit city geocode) to API adm_* params.
 
-    Per the demo notebook: fill only the geocode for the model's level, leave the
-    others null. State → adm_1 (2-digit UF code); city → adm_2 (7-digit IBGE).
+    The platform requires ``adm_1`` (the 2-digit UF code) for **both** levels — the API
+    rejects a city upload with "adm_1 is required when adm_level is 1 or higher" if it is
+    null. ``adm_2`` (7-digit IBGE geocode) is filled only for cities. A city's parent UF
+    is the first two digits of its geocode (e.g. 1200203 -> 12 = AC = geocode // 100000).
     """
     if level == "state":
         return {"adm_level": 1, "adm_1": ABBR_TO_UF_CODE[unit], "adm_2": None}
-    return {"adm_level": 2, "adm_1": None, "adm_2": int(unit)}
+    geocode = int(unit)
+    return {"adm_level": 2, "adm_1": geocode // 100000, "adm_2": geocode}
 
 
-def iter_unit_frames(track: str, season: str):
-    """Yield ``(disease, level, unit, frame)`` for each unit in a track/season CSV."""
+def iter_unit_frames(track: str, season: str, calm: bool = False):
+    """Yield ``(disease, level, unit, frame)`` for each unit in a track/season CSV.
+
+    ``calm=True`` reads the calmer variant in ``deliverables/<track>_calm/``; the CSV
+    filenames inside are unchanged (``{track}_{season}.csv``).
+    """
     disease, level = track.rsplit("_", 1)
-    csv = DELIVERABLES_DIR / track / "submission" / f"{track}_{season}.csv"
+    folder = f"{track}_calm" if calm else track
+    csv = DELIVERABLES_DIR / folder / "submission" / f"{track}_{season}.csv"
     if not csv.exists():
         print(f"  ! missing {csv.relative_to(ROOT)} — skipped", file=sys.stderr)
         return
@@ -193,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true",
         help="Print every planned upload and call nothing. Do this first.",
     )
+    parser.add_argument(
+        "--calm", action="store_true",
+        help="Upload the calmer variant (reads deliverables/<track>_calm/) instead of the default.",
+    )
     args = parser.parse_args(argv)
 
     # which seasons / tracks
@@ -215,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
 
     commit = args.commit or current_commit()
     print(f"Phase   : {args.phase}  seasons={seasons}")
-    print(f"Tracks  : {tracks}")
+    print(f"Tracks  : {tracks}{'  (calm variant)' if args.calm else ''}")
     print(f"Repo    : {args.repository or '(unset)'}")
     print(f"Commit  : {commit or '(unknown)'}")
     print(f"Mode    : {'DRY-RUN (no API calls)' if args.dry_run else 'LIVE UPLOAD'}\n")
@@ -224,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     plan = []
     for track in tracks:
         for season in seasons:
-            for disease, level, unit, frame in iter_unit_frames(track, season):
+            for disease, level, unit, frame in iter_unit_frames(track, season, args.calm):
                 plan.append((track, season, disease, level, unit, frame))
 
     if not plan:

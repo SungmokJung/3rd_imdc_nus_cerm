@@ -1,0 +1,36 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# --- Environments & secrets (never commit) ---
+.venv/
+venv/
+.env
+.envrc
+
+# --- Build artifacts ---
+build/
+dist/
+*.zip
+*.tar.gz
+
+# --- OS ---
+.DS_Store
+**/.DS_Store
+
+# --- Raw challenge data (GB-scale; download from the Mosqlimate FTP) ---
+data/*
+# ...except two small derived reconstructions the dengue_state stack needs, which are NOT on the
+# organizer FTP — committed so the repo is self-contained/reproducible (declared in README §4).
+!data/St.csv
+!data/relR0_brazil_states_weekly.csv
+
+# --- Pipeline runtime outputs (regenerable; not part of the submission) ---
+seasonal_forecast/outputs/
+
+# --- Exploratory diagnostics (not part of the submission) ---
+deliverables/**/member_fans/
+deliverables/**/per_model_vs_ensemble*.png

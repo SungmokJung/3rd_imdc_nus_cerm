@@ -54,7 +54,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, t as tdist
 
-from ..config import QUANTILE_LEVELS
+from ..config import QUANTILE_LEVELS, winsor_std
 from ..features.spatial import ADJACENCY, MACROREGION
 from .base import ForecastModel, from_lognormal, quantile_frame
 
@@ -85,6 +85,14 @@ class StructuralTSModel(ForecastModel):
     LEVEL_CAP = 1.20
     TAIL_DF = 2.5          # Student-t df of the heavy UPPER tail (smaller = heavier)
     UPPER = 1.0            # extra one-sided widening of the upper tail (on top of df)
+
+    # --- post-outbreak hangover guard -------------------------------------------
+    # The predictive scale comes from std(residuals) + std(annual levels); the 2023-24
+    # outbreak crest sits in BOTH (it is <= EW25 of the following year), so it inflates the
+    # tail for the season AFTER an outbreak. When ROBUST_SIGMA is on, both scales use an
+    # upper-winsorised std (resists one outbreak year, matches std otherwise). Default off.
+    ROBUST_SIGMA = False
+    ROBUST_TRIM = 0.10
 
     def __init__(self, **overrides):
         for k, v in overrides.items():
@@ -131,10 +139,13 @@ class StructuralTSModel(ForecastModel):
         seas_global = float(np.mean(list(seas_by_woy.values()))) if seas_by_woy else 0.0
         seas_avg = np.array([seas_by_woy.get(int(w), seas_global) for w in woy])
 
-        # one-step residual scale (predictive body) -- drop burn-in
+        # one-step residual scale (predictive body) -- drop burn-in. Upper-winsorised when
+        # ROBUST_SIGMA is on, so the outbreak's huge under-prediction residuals don't inflate
+        # the scale for the post-outbreak season.
         burn = min(self.RESID_BURN, max(len(resid) - 20, 0))
-        resid_std = float(np.nanstd(resid[burn:])) if len(resid) > burn else float(np.nanstd(resid))
-        if not np.isfinite(resid_std):
+        resid_pool = resid[burn:] if len(resid) > burn else resid
+        resid_std = winsor_std(resid_pool, self.ROBUST_TRIM, robust=self.ROBUST_SIGMA)
+        if not np.isfinite(resid_std) or resid_std <= 0:
             resid_std = self.SIGMA_FLOOR
 
         # between-season (regime) level sigma: yearly deseasonalised level, detrended
@@ -142,7 +153,8 @@ class StructuralTSModel(ForecastModel):
         annual = pd.Series(lvl).groupby(yr).mean()
         if len(annual) >= 4:
             xx = annual.index.to_numpy(float); yy = annual.to_numpy(float)
-            lvl_sigma = float(np.std(yy - np.polyval(np.polyfit(xx, yy, 1), xx)))
+            dev = yy - np.polyval(np.polyfit(xx, yy, 1), xx)
+            lvl_sigma = winsor_std(dev, self.ROBUST_TRIM, robust=self.ROBUST_SIGMA)
         else:
             lvl_sigma = 0.30
         lvl_sigma = float(np.clip(lvl_sigma, self.LEVEL_FLOOR, self.LEVEL_CAP))

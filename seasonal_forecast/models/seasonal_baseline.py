@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, t as tdist
 
-from ..config import BASELINE, QUANTILE_LEVELS
+from ..config import BASELINE, QUANTILE_LEVELS, winsor_std
 from .base import ForecastModel, quantile_frame
 
 
@@ -42,10 +42,13 @@ class SeasonalBaseline(ForecastModel):
                 med = q[0.5]
                 q = {ql: med + cfg["sigma_scale"] * (q[ql] - med) for ql in QUANTILE_LEVELS}
             return q
-        # log-space parametric: centre = log1p(median), scale = historical log-spread
+        # log-space parametric: centre = log1p(median), scale = historical log-spread.
+        # The spread uses an upper-winsorised std when robust_sigma is on (post-outbreak
+        # hangover guard) — otherwise plain std. The centre is the median (already robust).
         lg = np.log1p(np.clip(pool, 0, None))
         center = np.log1p(np.median(pool)) if cfg["center"] == "median" else float(np.mean(lg))
-        sigma = max(float(np.std(lg)) * cfg["sigma_scale"], cfg["sigma_floor_log"])
+        raw_sigma = winsor_std(lg, cfg.get("robust_trim", 0.10), robust=cfg.get("robust_sigma", False))
+        sigma = max(raw_sigma * cfg["sigma_scale"], cfg["sigma_floor_log"])
         if cfg["quantile_method"] == "student_t":
             # body-matched Student-t: the 50% interval matches a Gaussian, the far tail fattens,
             # so the upper bound reaches a rare +~3σ event without widening the body.

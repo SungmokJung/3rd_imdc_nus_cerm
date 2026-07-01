@@ -57,8 +57,15 @@ _CACHE_DIR = OUTPUT_DIR / "stack_member_cache"
 _CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # process-wide member-prediction cache, shared across StackModel instances:
-#   (member_name, season_start_year) -> DataFrame[uf, date, *PREDICTION_COLUMNS]
-_MEMBER_CACHE: dict[tuple[str, int], pd.DataFrame] = {}
+#   (tag, member_name, override_sig, season_start_year) -> DataFrame[uf, date, *PREDICTION_COLUMNS]
+_MEMBER_CACHE: dict[tuple[str, str, str, int], pd.DataFrame] = {}
+
+
+def _ov_sig(ov: dict) -> str:
+    """Stable short signature of a member's override kwargs (for cache namespacing)."""
+    if not ov:
+        return ""
+    return "-".join(f"{k}{ov[k]}" for k in sorted(ov)).replace(" ", "").replace(".", "p")
 
 
 def _wis_matrix(Q: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -99,7 +106,8 @@ class StackModel(ForecastModel):
     LAMBDA = 4000.0
 
     def __init__(self, members=None, weights: str = "auto", lam: float | None = None,
-                 prior: dict | None = None, use_disk_cache: bool = True):
+                 prior: dict | None = None, use_disk_cache: bool = True,
+                 member_overrides: dict | None = None, upper_sharpen: float = 1.0):
         # weights mode:
         #   "auto"  -> LOSO weights for a validation season, all-season weights otherwise
         #   "all"   -> all-season fit always (in-sample on the validation seasons)
@@ -109,6 +117,12 @@ class StackModel(ForecastModel):
         self.lam = self.LAMBDA if lam is None else float(lam)
         self.prior = prior if prior is not None else self.PRIOR
         self.use_disk_cache = use_disk_cache
+        # per-member constructor overrides, e.g. {"seasonal_baseline": {"robust_sigma": True}};
+        # cache is namespaced by the override signature so variants never collide.
+        self.member_overrides = dict(member_overrides) if member_overrides else {}
+        # post-Vincentization upper-tail sharpen: scale upper quantiles toward the median by
+        # this factor (1.0 = off; <1 = narrower upper tail, the "calm-optimised" operating point).
+        self.upper_sharpen = float(upper_sharpen)
         self._weight_cache: dict[tuple[int, ...], np.ndarray] = {}
 
     def _prior_vec(self) -> np.ndarray:
@@ -119,12 +133,15 @@ class StackModel(ForecastModel):
     def _member_preds(self, member: str, panel, season, ufs) -> pd.DataFrame:
         """Member's [uf, date, *PREDICTION_COLUMNS] for a season, using in-mem + disk cache."""
         tag = f"{getattr(panel, 'disease', 'dengue')}_{getattr(panel, 'level', 'state')}"
-        key = (tag, member, int(season.start_year))
+        ov = self.member_overrides.get(member, {})
+        sig = _ov_sig(ov)
+        key = (tag, member, sig, int(season.start_year))
         cached = _MEMBER_CACHE.get(key)
         if cached is not None and set(ufs).issubset(set(cached["uf"].unique())):
             return cached[cached["uf"].isin(ufs)].reset_index(drop=True)
 
-        disk = _CACHE_DIR / f"{tag}__{member}__{season.start_year}.parquet"
+        suffix = f"__{sig}" if sig else ""        # default members keep their existing filenames
+        disk = _CACHE_DIR / f"{tag}__{member}__{season.start_year}{suffix}.parquet"
         if cached is None and self.use_disk_cache and disk.exists():
             df = pd.read_parquet(disk)
             df["date"] = pd.to_datetime(df["date"])
@@ -134,7 +151,7 @@ class StackModel(ForecastModel):
 
         from seasonal_forecast.models import get_model  # lazy: avoid circular import
 
-        preds = get_model(member).forecast(panel, season, list(ufs)).copy()
+        preds = get_model(member, **ov).forecast(panel, season, list(ufs)).copy()
         preds["date"] = pd.to_datetime(preds["date"])
         preds = preds[["uf", "date", *PREDICTION_COLUMNS]]
         _MEMBER_CACHE[key] = preds
@@ -223,6 +240,13 @@ class StackModel(ForecastModel):
         cube = np.nan_to_num(np.stack(mats), nan=0.0)  # (M, N, 9)
         Qc = np.tensordot(w, cube, axes=([0], [0]))    # (N, 9) Vincentized quantiles
         Qc = enforce(Qc)
+        if self.upper_sharpen != 1.0:                  # narrow the upper tail toward the median
+            med = Qc[:, _MED_IDX:_MED_IDX + 1]
+            for ql in QUANTILE_LEVELS:
+                if ql > 0.5:
+                    j = _LVL_IDX[ql]
+                    Qc[:, j] = med[:, 0] + self.upper_sharpen * (Qc[:, j] - med[:, 0])
+            Qc = enforce(Qc)
 
         out = key.copy()
         for j, col in enumerate(PREDICTION_COLUMNS):

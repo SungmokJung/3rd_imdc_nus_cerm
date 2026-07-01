@@ -120,4 +120,28 @@ BASELINE = {
     "min_obs_per_week": 5,      # below this many obs, widen the smoothing window
     "sigma_floor_log": 0.10,    # floor on the log-space spread (avoid degenerate 0-width intervals)
     "sigma_scale": 1.0,         # global multiplier on interval width (calibration knob)
+    # Post-outbreak "hangover" guard: the tail scale is std(log pool), so once a record
+    # outbreak year enters the per-woy pool it permanently inflates the spread and over-
+    # widens every later season. When robust_sigma is on, the spread is computed from an
+    # UPPER-winsorised log pool (cap the top robust_trim fraction) — it resists a single
+    # outbreak year but matches plain std when there is no outlier. Default off (no change).
+    "robust_sigma": False,
+    "robust_trim": 0.10,        # winsorise the top this-fraction of the log pool before std
 }
+
+
+def winsor_std(x, trim: float = 0.10, robust: bool = True) -> float:
+    """std of x after capping its upper tail at the (1-trim) quantile. ``robust=False`` = plain std.
+
+    Resists a single anomalous (outbreak) value inflating the spread, while leaving a
+    spread with no upper outlier essentially unchanged (the cap sits near the bulk).
+    """
+    import numpy as _np
+    x = _np.asarray(x, float)
+    x = x[_np.isfinite(x)]
+    if x.size == 0:
+        return 0.0
+    if not robust or x.size < 5:
+        return float(_np.std(x))
+    cap = float(_np.quantile(x, 1.0 - trim))
+    return float(_np.std(_np.minimum(x, cap)))

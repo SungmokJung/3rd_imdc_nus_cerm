@@ -42,8 +42,12 @@ seasonal_forecast/            the clean, self-contained pipeline
   deliverables.py             writes the per-track forecast CSVs
   submit.py                   uploads forecasts to mosqlimate.org via mosqlient (the actual submission)
   MODEL_GUIDE.md              the one contract every model obeys
-deliverables/                 per-track forecast CSVs (the submission for each track)
-data/                         raw challenge CSVs (gitignored; download from the Mosqlimate FTP)
+deliverables/                 per-track forecast CSVs: the default (earlier) forecasts in <track>/
+                              and the calmer variant in <track>_calm/ (see §5)
+scripts/fetch_data.sh         downloads the organizer data files the pipeline needs into data/
+data/                         raw challenge CSVs (gitignored; `bash scripts/fetch_data.sh` pulls them
+                              from the Mosqlimate FTP). Two small derived reconstructions ARE committed
+                              here: St.csv, relR0_brazil_states_weekly.csv (declared in §4)
 ```
 
 ## 3. Libraries and Dependencies
@@ -58,7 +62,8 @@ uv sync --extra submit           # mosqlient (upload forecasts to the platform)
 ```
 
 ## 4. Data and Variables
-Raw files live in `data/` (gitignored; download from the Mosqlimate FTP — https://sprint.mosqlimate.org/data/).
+Raw files live in `data/` (gitignored; run `bash scripts/fetch_data.sh` to download the needed files
+from the Mosqlimate FTP — https://sprint.mosqlimate.org/data/).
 The challenge scores **probable** cases (Infodengue `casprov`). `data.py` aggregates
 municipality-level case data to the modelling unit — **state** (sum the member geocodes) or
 **city** (select the target geocodes, `config.DENGUE_CITY` / `config.CHIK_CITY`) — and builds a
@@ -71,8 +76,22 @@ the optional external sources (susceptibility St/Stk, weekly relR0, ENSO/IOD/PDO
 - **Pre-processing** (aggregation, incidence, climate weighting, leakage cut) is all in `data.py`
   and `features/`.
 - **Variable selection** was decided by **honest leave-one-season-out** backtesting; the feature
-  builders are in `features/`. Only organizer-provided and open, all-Brazil sources are used, per
-  challenge rules.
+  builders are in `features/`.
+
+**Additional datasets (declared per challenge rules).** Every track except the mandatory
+dengue-state one reproduces from the organizer FTP files alone. The dengue-state stack's
+`adaptive_latent` member additionally uses two small, open, all-Brazil derived products that are
+**committed to this repo** (`data/St.csv`, `data/relR0_brazil_states_weekly.csv`) so the pipeline
+reproduces without any private input:
+- **St.csv** — annual population *susceptible fraction* per state (2000–2024; reconstruction
+  posterior median per UF). Used backward-looking and leakage-safe (latest year ≤ issue).
+- **relR0_brazil_states_weekly.csv** — weekly climate-driven *relative reproduction number* per
+  state (1999→2026). It leads cases ~10 weeks, so it is exposed lagged and future-filled from its
+  own week-of-year climatology.
+
+  The processing code that produces and validates both products lives on the
+  `archive/phase1-susceptibility` branch (`src/dengue_forecast/data/susceptibility.py` +
+  `REPORT_SUSCEPTIBILITY.md`).
 
 ## 5. Model Training
 The recommended forecaster is the **stack**: a WIS-optimal quantile average (Vincentization) of
@@ -83,28 +102,31 @@ tail-leaning prior. The mandatory dengue-state track ships a robustness-selected
 Hyperparameters live in `config.py`; per-track stack composition + shrinkage are in
 `seasonal_forecast/deliverables.py` (`CHALLENGE_MEMBERS`). Train, score, and write the forecasts:
 ```bash
-uv run python -m seasonal_forecast.run                                            # WIS leaderboard (dengue state)
-uv run python -m seasonal_forecast.deliverables   --disease dengue      --level state   # mandatory track
-uv run python -m seasonal_forecast.deliverables   --disease chikungunya --level state
-uv run python -m seasonal_forecast.deliverables   --disease dengue      --level city
-uv run python -m seasonal_forecast.deliverables   --disease chikungunya --level city
-uv run python -m seasonal_forecast.per_state_plots --disease <d> --level <l>      # per-unit plots
+uv run python -m seasonal_forecast.run                                          # WIS leaderboard (dengue state)
+uv run python -m seasonal_forecast.deliverables --disease dengue      --level state   # mandatory track
+uv run python -m seasonal_forecast.deliverables --disease chikungunya --level state
+uv run python -m seasonal_forecast.deliverables --disease dengue      --level city
+uv run python -m seasonal_forecast.deliverables --disease chikungunya --level city
+# add --calm to any of the above for the calmer variant (-> deliverables/<track>_calm/)
 ```
 This produces `deliverables/<disease>_<level>/submission/<track>_<season>.csv` for the four
-validation seasons and the 2026/27 forecast.
+validation seasons and the 2026/27 forecast. The **default** is the equal-season-robust forecast
+(heavier upper tail, hedges a record-outbreak season); add **`--calm`** for a calmer variant
+(sharper upper tail) written to `deliverables/<track>_calm/`, for a season not expected to be a
+record outbreak.
 
 ### Submitting to the platform
 Forecasts are registered through `mosqlient.upload_prediction` (one frame per unit), **not** by
 committing CSVs. `seasonal_forecast/submit.py` slices the per-track CSVs into the per-unit frames
 the API expects and uploads them:
-
 ```bash
 # dry-run first (prints every planned upload, calls nothing):
 uv run python -m seasonal_forecast.submit --dry-run
 # validation round (4 seasons, all 4 tracks); needs API_KEY in .env + the public repo + commit:
-uv run python -m seasonal_forecast.submit --phase validation --repository SungmokJung/3rd_imdc_nus_nus-cerm
+uv run python -m seasonal_forecast.submit --phase validation --repository <owner>/3rd_imdc_<inst>_<team>
 # the live 2026-2027 forecast:
-uv run python -m seasonal_forecast.submit --phase forecast --repository SungmokJung/3rd_imdc_nus_nus-cerm
+uv run python -m seasonal_forecast.submit --phase forecast   --repository <owner>/3rd_imdc_<inst>_<team>
+# add --calm to submit the calmer variant instead (register it as a separate model)
 ```
 
 ## 6. Data Usage Restriction
@@ -124,9 +146,8 @@ EW41 of Y through EW40 of Y+1* — is enforced **in code**, not by convention:
 Each model emits the median (`pred`) plus the nested **50/80/90/95 %** predictive intervals from its
 own native quantiles. The seasonal baseline and several members carry a heavy log-space **Student-t
 upper tail** to hedge rare high-incidence (outbreak) weeks. The **stack** Vincentizes
-(quantile-averages) the members with LOSO-fit non-negative weights; its upper tail is calibrated by
-backtesting — a robust (outlier-resistant) spread in the seasonal baseline and a mild upper-tail
-sharpening toward the median. Nesting and non-negativity are enforced and validated in `wis.py`.
+(quantile-averages) the members with LOSO-fit non-negative weights; nesting and non-negativity are
+enforced and validated in `wis.py`.
 
 ## 8. References
 - IMDC 2026 challenge: https://sprint.mosqlimate.org/ · rules: https://sprint.mosqlimate.org/instructions/
