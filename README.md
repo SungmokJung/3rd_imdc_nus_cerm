@@ -18,7 +18,7 @@ Forecasts are uploaded to the platform with `mosqlient` (`seasonal_forecast/subm
 - **Team:** NUS-CERM
 - **Institution:** Centre for Epidemic Research and Modelling, National University of Singapore (NUS)
 - **Contributors:**
-  - Sung-mok Jung (NUS)
+  - Sung-mok Jung (NUS) - sungmok@nus.edu.sg
   - Swapnil Mishra (NUS)
   - Angkana T. Huang (NUS)
   - Bimandra Adiputra Djaafara (NUS)
