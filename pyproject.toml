@@ -39,7 +39,7 @@ foundation = ["timesfm[torch]>=3.0.1"]
 
 # Platform submission client — upload forecasts to mosqlimate.org (see submit.py).
 # `case_definition` in upload_prediction needs the 2026-era client (>=2.1).
-submit = ["mosqlient>=2.1"]
+submit = ["mosqlient>=2.1", "python-dotenv"]
 
 # Everything that co-resolves in one lock (for the CUDA box).
 all = [
