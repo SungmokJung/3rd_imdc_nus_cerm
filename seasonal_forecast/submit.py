@@ -20,8 +20,9 @@ What the API wants per call (from the demo notebook's parameter table)
 ----------------------------------------------------------------------
 * ``disease``         — ICD-10 code: dengue = ``A90``, chikungunya = ``A92.0``.
 * ``case_definition`` — ``"probable"`` (the IMDC scores probable cases / ``casprov``).
-* ``adm_level``       — 1 = state, 2 = municipality. Fill **only** the matching geocode:
-                        state → ``adm_1`` (2-digit UF code), city → ``adm_2`` (7-digit IBGE).
+* ``adm_level``       — 1 = state, 2 = municipality. ``adm_1`` (2-digit UF code) is
+                        required at BOTH levels; ``adm_2`` (7-digit IBGE geocode) only
+                        for cities, whose parent UF is ``geocode // 100000``.
 * ``commit``          — git hash of the model code in the registered repository.
 * ``repository``      — ``"{owner}/{repo}"`` of your registered model repo.
 * ``prediction``      — DataFrame with columns
@@ -128,12 +129,15 @@ def current_commit() -> str | None:
 def adm_params(level: str, unit: str) -> dict:
     """Map a unit (state abbreviation or 7-digit city geocode) to API adm_* params.
 
-    Per the demo notebook: fill only the geocode for the model's level, leave the
-    others null. State → adm_1 (2-digit UF code); city → adm_2 (7-digit IBGE).
+    The platform requires ``adm_1`` (the 2-digit UF code) for **both** levels — the API
+    rejects a city upload with "adm_1 is required when adm_level is 1 or higher" if it is
+    null. ``adm_2`` (7-digit IBGE geocode) is filled only for cities. A city's parent UF
+    is the first two digits of its geocode (e.g. 1200203 -> 12 = AC = geocode // 100000).
     """
     if level == "state":
         return {"adm_level": 1, "adm_1": ABBR_TO_UF_CODE[unit], "adm_2": None}
-    return {"adm_level": 2, "adm_1": None, "adm_2": int(unit)}
+    geocode = int(unit)
+    return {"adm_level": 2, "adm_1": geocode // 100000, "adm_2": geocode}
 
 
 def iter_unit_frames(track: str, season: str):
