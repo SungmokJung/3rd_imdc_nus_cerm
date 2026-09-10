@@ -9,7 +9,7 @@ authors = [{ name = "Swapnil Mishra" }]
 
 # ----------------------------------------------------------------------------
 # Core dependencies: always installed. Kept light so `uv sync` never blocks on a
-# heavy/fragile ML wheel. Every model family lives behind an optional extra below.
+# heavy/fragile ML wheel. The TimesFM-3 backend lives behind an optional extra below.
 # ----------------------------------------------------------------------------
 dependencies = [
     "numpy>=1.26,<2.2",
@@ -22,56 +22,31 @@ dependencies = [
     "tqdm>=4.66",
     "matplotlib>=3.8",
     "epiweeks>=2.3",
-    "lightgbm>=4.3",
-    "xgboost>=2.0",
     "typer>=0.12",
     "rich>=13",
     "joblib>=1.3",
+    "statsmodels>=0.14.6",
 ]
 
 [project.optional-dependencies]
-# Geospatial (shapefiles, neighbour adjacency)
-geo = ["geopandas>=1.0", "shapely>=2.0", "pyogrio>=0.8"]
+# torch backend for the TimesFM-3 member (device-agnostic; CUDA-ready)
+deep = ["torch>=2.2"]
 
-# Classical / global statistical forecasting (Nixtla stack)
-stats = ["statsforecast>=1.7", "mlforecast>=0.13", "utilsforecast>=0.2"]
-
-# Deep models + Gaussian Processes (device-agnostic torch; CUDA-ready)
-deep = ["torch>=2.2", "gpytorch>=1.12", "neuralforecast>=1.7"]
-
-# Time-series foundation models (zero/few-shot) — only the dependencies that
-# co-resolve cleanly in the universal lock live here (Chronos / GluonTS).
-foundation = ["chronos-forecasting>=1.4", "gluonts>=0.14"]
-
-# Tabular foundation model (latest TabPFN v2 — native regression + distributions).
-# Our own calendar/lag framing in models/tabpfn_model.py turns it into a forecaster,
-# so we don't depend on the fragile `tabpfn-time-series` package here.
-tabpfn = ["tabpfn>=2.0"]
-
-# Conformal calibration helpers (a hand-rolled implementation also ships in-repo)
-conformal = ["mapie>=0.9"]
+# TimesFM time-series foundation model (zero-shot).
+# NOTE: timesfm>=3.0 loads google/timesfm-3.0-pytorch weights, which are under
+# Google's timesfm-non-commercial-license-v1.0 (research/non-production use only).
+foundation = ["timesfm[torch]>=3.0.1"]
 
 # Platform submission client — upload forecasts to mosqlimate.org (see submit.py).
 # `case_definition` in upload_prediction needs the 2026-era client (>=2.1).
-# python-dotenv: mosqlient>=2.1 imports `dotenv` at import time but does not declare it.
-submit = ["mosqlient>=2.1", "python-dotenv"]
+submit = ["mosqlient>=2.1"]
 
 # Everything that co-resolves in one lock (for the CUDA box).
 all = [
-    "dengue-forecast[geo,stats,deep,foundation,tabpfn,conformal]",
+    "dengue-forecast[deep,foundation]",
 ]
 
 dev = ["pytest>=8", "ruff>=0.6", "ipykernel>=6", "pre-commit>=3.7"]
-
-# ----------------------------------------------------------------------------
-# On-demand optional backends (NOT in the universal lock — they pin old/prerelease
-# deps that conflict with the stack above). Install into the uv venv only when you
-# want them; the code imports them lazily and degrades gracefully if absent:
-#   uv pip install timesfm                  # Google TimesFM foundation model
-#   uv pip install uni2ts                   # Salesforce Moirai foundation model
-#   uv pip install tabpfn-time-series       # official TabPFN-TS adapter
-#   uv pip install tabicl                   # experimental tabular in-context model
-# ----------------------------------------------------------------------------
 
 [build-system]
 requires = ["hatchling"]

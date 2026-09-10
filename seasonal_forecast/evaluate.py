@@ -42,7 +42,8 @@ def run_model(model, panel, seasons=None, ufs=None, save: bool = True, verbose: 
         print(f"[{model.name}] WIS = {overall['wis'].iloc[0]:.1f} (equal-season; pooled {overall['wis_pooled'].iloc[0]:.1f})"
               + (f"  | CONSTRAINT ISSUES: {problems}" if problems else "  | constraints OK"))
         for _, r in by_season.iterrows():
-            print(f"    {r['season']}: WIS {r['wis']:.0f}  cov50 {r['cov50']:.2f}  cov95 {r['cov95']:.2f}")
+            print(f"    {r['season']}: WIS {r['wis']:.0f}  cov50 {r['cov50']:.2f}  cov80 {r['cov80']:.2f}"
+                  f"  cov90 {r['cov90']:.2f}  cov95 {r['cov95']:.2f}")
     return per_week, by_season, overall
 
 

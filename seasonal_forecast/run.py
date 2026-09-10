@@ -2,7 +2,7 @@
 
     uv run python -m seasonal_forecast.run --build           # (re)build the panel
     uv run python -m seasonal_forecast.run                   # backtest all models
-    uv run python -m seasonal_forecast.run --models seasonal_baseline
+    uv run python -m seasonal_forecast.run --models stack
 """
 
 from __future__ import annotations
@@ -47,6 +47,8 @@ def main() -> None:
                          "outbreak_wis": round(float(bs.loc["2023-2024", "wis"]), 0) if "2023-2024" in bs.index else float("nan"),
                          "calm_mae": round(float(bs.loc[calm, "ae"].mean()), 0),     # median fit (point accuracy)
                          "cov50": round(float(overall["cov50"].iloc[0]), 2),
+                         "cov80": round(float(overall["cov80"].iloc[0]), 2),
+                         "cov90": round(float(overall["cov90"].iloc[0]), 2),
                          "cov95": round(float(overall["cov95"].iloc[0]), 2)})
     if rows:
         print("\n=== LEADERBOARD (WIS=equal-season avg; calm_wis=mean of the 3 non-outbreak seasons; "

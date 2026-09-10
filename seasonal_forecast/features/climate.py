@@ -1,8 +1,9 @@
 """Leakage-safe climate covariates, with bias-corrected *forecasted* climate.
 
-Observed reanalysis (``climate.csv``) is only known up to the EW25 cutoff. Beyond it
-we use the SEASONAL CLIMATE FORECAST (``forecasting_climate.csv``, monthly, ≤6 months
-ahead) — but first we **learn the forecast↔observed bias** on the historical overlap
+Observed reanalysis (``climate.csv``, read from ``config.CLIMATE_CSV``) is only known up
+to the EW25 cutoff. Beyond it we use the SEASONAL CLIMATE FORECAST
+(``forecasting_climate.csv``, read from ``config.FORECASTING_CLIMATE_CSV``; monthly, ≤6
+months ahead) — but first we **learn the forecast↔observed bias** on the historical overlap
 (per calendar month) and correct the forecast, then fill the future weeks with the
 corrected forecast where it reaches, and a per-week-of-year **climatology** beyond the
 forecast horizon (the Feb–Apr peak is 8–10 months out, past the 6-month forecast).
@@ -20,7 +21,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 
-from ..config import DATA_DIR, OUTPUT_DIR, TARGET_UFS, UF_CODE_TO_ABBR
+from ..config import CLIMATE_CSV, FORECASTING_CLIMATE_CSV, OUTPUT_DIR, TARGET_UFS, UF_CODE_TO_ABBR
 
 OBS_VARS = ["temp_med", "precip_med", "rel_humid_med", "temp_max"]
 # forecast file provides temp_med, umid_med (humidity), precip_tot -> map the two clean ones
@@ -32,7 +33,7 @@ _FC_CACHE = OUTPUT_DIR / "climate_fc.parquet"
 def _build_obs() -> pd.DataFrame:
     if _OBS_CACHE.exists():
         return pd.read_parquet(_OBS_CACHE)
-    lf = (pl.scan_csv(DATA_DIR / "climate.csv", schema_overrides={"geocode": pl.Int64, "epiweek": pl.Int64})
+    lf = (pl.scan_csv(CLIMATE_CSV, schema_overrides={"geocode": pl.Int64, "epiweek": pl.Int64})
           .with_columns((pl.col("geocode") // 100_000).cast(pl.Int32).alias("uf_code"))
           .group_by(["uf_code", "epiweek"]).agg([pl.col(v).mean() for v in OBS_VARS]))
     try:
@@ -48,7 +49,7 @@ def _build_obs() -> pd.DataFrame:
 def _build_fc() -> pd.DataFrame:
     if _FC_CACHE.exists():
         return pd.read_parquet(_FC_CACHE)
-    lf = (pl.scan_csv(DATA_DIR / "forecasting_climate.csv",
+    lf = (pl.scan_csv(FORECASTING_CLIMATE_CSV,
                       schema_overrides={"geocode": pl.Int64, "forecast_months_ahead": pl.Int32})
           .with_columns((pl.col("geocode") // 100_000).cast(pl.Int32).alias("uf_code"))
           .group_by(["uf_code", "reference_month", "forecast_months_ahead"])

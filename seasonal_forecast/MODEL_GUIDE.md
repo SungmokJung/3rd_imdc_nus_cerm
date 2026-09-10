@@ -2,7 +2,7 @@
 
 Drop one file `seasonal_forecast/models/<your_model>.py` defining a `ForecastModel`
 subclass. It is auto-discovered and registered by its `name`. Do **not** edit shared
-files (`__init__.py`, `config.py`, the baseline) — keep everything in your own module.
+files (`__init__.py`, `config.py`) — keep everything in your own module.
 
 ## The contract
 ```python
@@ -44,7 +44,7 @@ run_model(MyModel(), Panel.load())     # prints mean WIS + per-season + constrai
 ```
 **WIS convention**: the headline WIS is the **equal-season average** (mean of the four
 per-season mean WIS = the challenge's "WIS across the four tests"), NOT pooled over all
-weeks. `run_model` prints both. Target to beat: the **seasonal_baseline** (log-space
-Student-t tail). The 2023-24 season is ~77% of the score and is an *unforecastable*
-outbreak — the only lever there is an honest heavy upper tail (it self-selects); real
-model skill shows on the three calm seasons. Lower WIS is better.
+weeks. `run_model` prints both. Target to beat: a simple seasonal climatology with a
+heavy (e.g. log-space Student-t) upper tail. The 2023-24 season is ~77% of the score and
+is an *unforecastable* outbreak — the only lever there is an honest heavy upper tail (it
+self-selects); real model skill shows on the three calm seasons. Lower WIS is better.

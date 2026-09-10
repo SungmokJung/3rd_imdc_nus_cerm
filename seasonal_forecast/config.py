@@ -22,8 +22,13 @@ FIG_DIR = OUTPUT_DIR / "figures"
 for _d in (OUTPUT_DIR, PRED_DIR, FIG_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-DENGUE_CSV = DATA_DIR / "dengue.csv"
+# Merged raw datasets (base + IMDC-2026 update through EW25 2026) — scripts/merge_2026_update.py
+PROCESSED_DIR = DATA_DIR / "processed"
+DENGUE_CSV = PROCESSED_DIR / "dengue_merged.csv.gz"
 POPULATION_CSV = DATA_DIR / "datasus_population_2001_2025.csv"
+CLIMATE_CSV = PROCESSED_DIR / "climate_merged.csv.gz"
+FORECASTING_CLIMATE_CSV = PROCESSED_DIR / "forecasting_climate_merged.csv.gz"
+OCEAN_CSV = PROCESSED_DIR / "ocean_climate_oscillations_merged.csv.gz"
 
 # ---------------------------------------------------------------------------
 # Probabilistic-forecast schema (fixed by the challenge)
@@ -100,7 +105,7 @@ def panel_path(disease: str = "dengue", level: str = "state"):
     return OUTPUT_DIR / f"panel_{disease}_{level}.parquet"
 
 
-RAW_CSV = {"dengue": DENGUE_CSV, "chikungunya": ROOT / "data" / "chikungunya.csv"}
+RAW_CSV = {"dengue": DENGUE_CSV, "chikungunya": PROCESSED_DIR / "chikungunya_merged.csv.gz"}
 
 # ---------------------------------------------------------------------------
 # Model hyperparameters (free to tune)
@@ -114,7 +119,10 @@ RAW_CSV = {"dengue": DENGUE_CSV, "chikungunya": ROOT / "data" / "chikungunya.csv
 BASELINE = {
     "history_years": None,      # None = all history through the cutoff; or an int N (most recent N years)
     "quantile_method": "student_t",  # "student_t" (heavy log-tail) | "lognormal" | "empirical"
-    "tail_df": 3.0,             # Student-t degrees of freedom (smaller = heavier upper/lower tail)
+    "tail_df": 4.0,             # Student-t degrees of freedom (smaller = heavier upper/lower
+                                # tail). 4.0 beat 3.0 on refreshed (EW25-2026) data on all
+                                # four tracks: 1071 vs 1110 dengue_state, 112 vs 140
+                                # chik_state, 122 vs 135 dengue_city, 28.6 vs 29.0 chik_city.
     "center": "median",         # "median" | "mean" of the per-week historical cases
     "smooth_window": 2,         # pool +/- this many weeks-of-year to stabilise small samples
     "min_obs_per_week": 5,      # below this many obs, widen the smoothing window
@@ -127,6 +135,26 @@ BASELINE = {
     # outbreak year but matches plain std when there is no outlier. Default off (no change).
     "robust_sigma": False,
     "robust_trim": 0.10,        # winsorise the top this-fraction of the log pool before std
+    # "simulated" quantile method (Monte-Carlo predictive quantiles): draw the weekly
+    # level in log1p space from the same body-matched Student-t as "student_t", add count
+    # noise around the simulated level, and take empirical quantiles across the paths.
+    # The count noise makes intervals asymmetric and near-discrete at low counts (narrow
+    # where counts are low) while the log-space t draw keeps an honest right tail.
+    "sim_paths": 2000,          # Monte-Carlo paths per week (empirical-quantile stability)
+    "sim_noise": "poisson",     # count noise around the simulated level: "poisson" | "nb" | "none"
+    "sim_nb_dispersion": 50.0,  # NB size k, Var = mu + mu^2/k (only for sim_noise="nb")
+    "sim_seed": 20260908,       # base seed; the actual draw is seeded per (uf, season)
+    # ENSO-conditioned analogue climatology: each historical season's contribution to the
+    # per-week-of-year pool is weighted by the similarity of its ENSO onset state to the
+    # forecast season's, weight = floor + (1-floor) * exp(-|enso(y) - enso(Y)| / scale).
+    # The state is the mean weekly ENSO over ``analogue_enso_weeks`` (weeks-of-year of the
+    # season-start year), persistence-filled beyond that year's own EW25 cutoff — so every
+    # season (validation or live) is weighted by a state observed at its own issue date
+    # (leakage-safe). Off by default; ship only if LOSO-neutral-or-better.
+    "analogue_enso": False,
+    "analogue_enso_scale": 0.6,   # kernel width, ONI-like units (0.6 ~ "same regime")
+    "analogue_enso_weeks": (13, 25),  # woy window of the start year defining the ENSO onset
+    "analogue_enso_floor": 0.0,   # min relative kernel weight (keeps pools from collapsing)
 }
 
 
@@ -145,3 +173,31 @@ def winsor_std(x, trim: float = 0.10, robust: bool = True) -> float:
         return float(_np.std(x))
     cap = float(_np.quantile(x, 1.0 - trim))
     return float(_np.std(_np.minimum(x, cap)))
+
+# ---------------------------------------------------------------------------
+# Amplitude-adaptive conformal width calibration of the STACK (our contribution)
+# ---------------------------------------------------------------------------
+# Post-Vincentization, per-quantile multiplicative width calibration of the stack output:
+#     q_cal(t) = med + f_t * (q(t) - med)          (median unchanged)
+# Each factor f_t is pinball-loss-optimal, fit on leave-one-season-out folds only, and
+# conditioned on the stack's own predicted season amplitude (predicted median season
+# total vs the state's historical median season total -> "calm"/"outbreak" regime) with
+# shrinkage toward the global factor, so data-poor regimes fall back to the pooled fit.
+# When enabled on a StackModel it REPLACES upper_sharpen (the learned upper factors do
+# the sharpening). See seasonal_forecast/conformal.py.
+CONFORMAL = {
+    "enabled": False,           # master switch (StackModel's conformal=... overrides)
+    "regime_threshold": 1.5,    # predicted season total > this x historical median -> "outbreak"
+    "shrink_k": 500.0,          # rows' worth of shrinkage of a regime factor toward global
+    "min_regime_rows": 100,     # regimes with fewer fit rows fall back to the global factor
+    "f_min": 0.5,               # clip factors into [f_min, f_max]
+    "f_max": 2.0,
+    "upper_tail_floor": 1.0,    # the far-upper (95/97.5%) factors never go below this:
+                                # calibration may sharpen the body but never narrows the
+                                # honest outbreak tail below the input forecast
+    "season_equal_weight": True,  # every fit season contributes equally to the pinball
+                                # fit (matches the equal-season headline metric; one
+                                # outbreak season cannot dominate the factors)
+    "refine_sharpen": False,    # True: calibrate ON TOP of upper_sharpen instead of
+                                # replacing it (fit rows then mirror the sharpened output)
+}

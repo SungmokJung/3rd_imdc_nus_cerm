@@ -8,7 +8,7 @@ climatology / persistence). Sources:
   backward-looking, so used as a level feature only (latest year <= issue).
 * relR0 (relR0_brazil_states_weekly.csv) — weekly relative R0; it LEADS cases ~10 wk,
   so exposed lagged + future-filled from its own week-of-year climatology.
-* ocean (ocean_climate_oscillations.csv) — national ENSO/IOD/PDO; observed <= cutoff,
+* ocean (``config.OCEAN_CSV``) — national ENSO/IOD/PDO; observed <= cutoff,
   future persisted (slow indices).
 * afya (access_afya_dengue_2021_2026.csv.gz) — doctor-access early indicator; pre-season
   level (EW18-25 of the issue year), known at the cutoff.
@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from ..calendar_utils import week_start
-from ..config import DATA_DIR, HISTORY_START_YEAR, TARGET_UFS, UF_CODE_TO_ABBR
+from ..config import DATA_DIR, HISTORY_START_YEAR, OCEAN_CSV, TARGET_UFS, UF_CODE_TO_ABBR
 
 _ST_LAST_YEAR = 2024  # St/Stk reconstruction ends here
 
@@ -110,7 +110,7 @@ def relr0_features(season) -> pd.DataFrame:
 @lru_cache(maxsize=1)
 def _load_ocean() -> pd.DataFrame:
     from ..calendar_utils import _week  # noqa
-    d = pd.read_csv(DATA_DIR / "ocean_climate_oscillations.csv", parse_dates=["date"])
+    d = pd.read_csv(OCEAN_CSV, parse_dates=["date"])
     # map each date to its epiweek via MMWR
     from epiweeks import Week
     d["epiweek"] = [int(f"{w.year}{w.week:02d}") for w in
